@@ -13,7 +13,7 @@ name = "gufo_ping"
 byteorder = "1.5"
 coarsetime = "0.1"
 internet-checksum = "0.2"
-pyo3 = {version = "0.26", features = ["extension-module"]}
+pyo3 = {version = "0.30", features = ["extension-module"]}
 rand = "0.9"
 socket2 = {version = "0.6", features = ["all"]}
 twox-hash = "2.1"

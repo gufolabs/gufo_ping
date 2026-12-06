@@ -16,6 +16,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 
 * `run-dev` script to run commands inside the devcontainer.
 * Rust 1.100.1
+* PyO3 0.30.0
 * setuptools-rust 1.12
 * setuptools 80.10
 
