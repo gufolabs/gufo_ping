@@ -22,6 +22,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 * Removed unnecessary `#[inline(always)]` from large and cold Rust functions (`create_socket`, `encode_request`, `to_ip`, `to_sockaddr`, BPF filter helpers); LTO inlines what is profitable on its own.
 * The reply drain loop in the Rust core now runs with the GIL released (`py.detach`), so the asyncio event loop is no longer stalled on bursts of replies.
 * Pending probe futures now live in the Rust core: `send` accepts the future, and `recv`/`close` resolve it directly, removing the Python-side session registry and the per-reply dict crossing the Python/Rust boundary.
+* `Ping.iter_rtt` no longer sleeps when the remaining interval is below the event loop timer resolution (~1 ms): sub-millisecond probe intervals (fping-like mode) now run at the probe rate instead of collapsing to ~1 ms.
 
 ### Removed
 

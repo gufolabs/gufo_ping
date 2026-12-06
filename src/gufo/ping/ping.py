@@ -14,6 +14,11 @@ from time import perf_counter
 # Gufo Labs modules
 from .socket import IPv4, IPv6, PingSocket, SelectionPolicy
 
+# The asyncio event loop timer resolution is ~1 ms:
+# sub-millisecond sleeps wake up with a ~1 ms delay anyway,
+# so do not sleep at all when the remainder is below it.
+SLEEP_THRESHOLD = 1e-3
+
 
 class Ping:
     """
@@ -246,8 +251,12 @@ class Ping:
             yield await sock.ping(addr, size=size)
             if interval:
                 dt = perf_counter() - t0
-                if dt < interval:
-                    await asyncio.sleep(interval - dt)
+                delay = interval - dt
+                # Sleeping for the event loop timer resolution
+                # (~1 ms) would exceed the interval, so skip the
+                # sleep when the remainder is below the threshold.
+                if delay > SLEEP_THRESHOLD:
+                    await asyncio.sleep(delay)
             n += 1
             if count and n >= count:
                 break
