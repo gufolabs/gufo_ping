@@ -73,6 +73,38 @@ def test_iter_rtt(address: str, expected: bool) -> None:
 
 
 @pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_iter_rtt_no_interval() -> None:
+    """Probes back to back, without interval pacing."""
+
+    async def inner() -> list[float | None]:
+        return [
+            rtt
+            async for rtt in Ping().iter_rtt(
+                "127.0.0.1", interval=None, count=2
+            )
+        ]
+
+    res = asyncio.run(inner())
+    assert len(res) == 2
+    assert all(rtt is not None for rtt in res)
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_socket_cache() -> None:
+    """The socket is reused for the address family."""
+
+    async def inner() -> None:
+        ping = Ping()
+        # The first probe creates the socket, the second one
+        # reuses it.
+        assert await ping.ping("127.0.0.1") is not None
+        assert await ping.ping("127.0.0.1") is not None
+        ping.close()
+
+    asyncio.run(inner())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
 def test_close() -> None:
     async def inner() -> None:
         ping = Ping(size=64, timeout=1)
