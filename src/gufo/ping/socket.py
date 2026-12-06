@@ -13,6 +13,7 @@ Attributes:
 """
 
 # Python modules
+import weakref
 from asyncio import Future, TimerHandle, get_running_loop
 from contextlib import suppress
 from enum import IntEnum
@@ -37,6 +38,37 @@ MAX_TTL = 255
 MAX_TOS = 255
 
 POLICY_SHIFT = {IPv4: PS_IPV4, IPv6: PS_IPV6}
+
+
+def _reader_cb(ref: "weakref.ref[PingSocket]") -> None:
+    """
+    Dispatch a read event to the socket.
+
+    Event loop callback, registered with a weak reference to the
+    socket, so the loop does not keep the socket alive and the
+    underlying file descriptor is released on garbage collection.
+
+    Args:
+        ref: Weak reference to the PingSocket instance.
+    """
+    sock = ref()
+    if sock is not None:
+        sock._on_read()
+
+
+def _timeout_cb(ref: "weakref.ref[PingSocket]") -> None:
+    """
+    Fire the timeout checker of the socket.
+
+    Event loop callback, registered with a weak reference to the
+    socket, so a pending timeout does not keep the socket alive.
+
+    Args:
+        ref: Weak reference to the PingSocket instance.
+    """
+    sock = ref()
+    if sock is not None:
+        sock._check_timeouts()
 
 
 class SelectionPolicy(IntEnum):
@@ -117,7 +149,7 @@ class PingSocket(object):
         # Calculate effective policy
         selection_policy = POLICY_SHIFT[afi] + policy.value
         # Create and initialize wrapped socket
-        self.__sock: SocketProto = cast(
+        self.__sock: SocketProto | None = cast(
             SocketProto,
             SocketWrapper(selection_policy, int(timeout * NS), coarse),
         )
@@ -140,17 +172,64 @@ class PingSocket(object):
         self.__sock_fd = self.__sock.get_fd()
         #  session id -> future
         self.__sessions: dict[int, Future[float | None]] = {}
-        # Install response reader
-        get_running_loop().add_reader(self.__sock_fd, self._on_read)
         self._timeout_handler: TimerHandle | None = None
         self.__timeout = timeout
+        self._closed = False
+        # Register the read callback with a weak reference to self,
+        # so the event loop does not keep this socket alive. Keep
+        # the loop reference to unhook the reader on close.
+        self.__loop = get_running_loop()
+        self.__ref = weakref.ref(self)
+        self.__loop.add_reader(self.__sock_fd, _reader_cb, self.__ref)
 
     def __del__(self) -> None:
-        """Perform cleanup on delete."""
-        fd = getattr(self, "__sock_fd", None)
-        if fd:
-            with suppress(RuntimeError):
-                get_running_loop().remove_reader(self.__sock_fd)
+        """
+        Perform cleanup on delete.
+
+        Best-effort fallback for unreleased sockets. The event loop
+        holds only a weak reference, so this runs when the last
+        external reference is dropped. Prefer `close()`, or the
+        async context manager, for deterministic cleanup.
+        """
+        # A partially initialized object may miss the attributes
+        with suppress(AttributeError, OSError, ValueError):
+            self.close()
+
+    def close(self) -> None:
+        """
+        Close the socket and release all associated resources.
+
+        Removes the read callback from the event loop, cancels the
+        pending timeout checker, resolves awaiting probes as losses
+        and releases the wrapped socket, closing the file descriptor.
+
+        Safe to call multiple times and from a synchronous context.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        if self._timeout_handler is not None:
+            self._timeout_handler.cancel()
+            self._timeout_handler = None
+        with suppress(RuntimeError):
+            # Resolve awaiting probes as losses. RuntimeError is
+            # suppressed when the event loop is already closed.
+            for fut in self.__sessions.values():
+                if not fut.done():
+                    fut.set_result(None)
+        self.__sessions.clear()
+        with suppress(OSError, ValueError):
+            self.__loop.remove_reader(self.__sock_fd)
+        # Release the Rust socket to close the file descriptor
+        self.__sock = None
+
+    async def __aenter__(self) -> "PingSocket":
+        """Enter the async context, returning the socket."""
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Exit the async context, closing the socket."""
+        self.close()
 
     def clean_ip(self, addr: str) -> str:
         """
@@ -161,8 +240,15 @@ class PingSocket(object):
 
         Returns:
             Normalized address
+
+        Raises:
+            RuntimeError: If the socket is closed.
         """
-        return self.__sock.clean_ip(addr)
+        sock = self.__sock
+        if sock is None:
+            msg = "socket is closed"
+            raise RuntimeError(msg)
+        return sock.clean_ip(addr)
 
     async def ping(
         self,
@@ -175,13 +261,20 @@ class PingSocket(object):
         Args:
             addr: Socket to ping.
             size: Packet size in bytes, including IP header.
+
+        Raises:
+            RuntimeError: If the socket is closed.
         """
+        sock = self.__sock
+        if sock is None:
+            msg = "socket is closed"
+            raise RuntimeError(msg)
         if ":" in addr:
             # Convert IPv6 address to compact form
-            addr = self.__sock.clean_ip(addr)
+            addr = sock.clean_ip(addr)
         # Build and send the packet
         try:
-            sid = self.__sock.send(addr, size or self.__size)
+            sid = sock.send(addr, size or self.__size)
         except OSError:
             # Some kernels raise OSError (Network Unreachable)
             # when cannot find the route. Treat them as losses.
@@ -197,8 +290,11 @@ class PingSocket(object):
 
     def _on_read(self) -> None:
         """Handle socket read event."""
+        sock = self.__sock
+        if sock is None:
+            return
         # Get bulk read info from Rust side
-        seen = self.__sock.recv()
+        seen = sock.recv()
         if seen is None:
             return
         # seen is the dict of sid -> rtt
@@ -218,6 +314,8 @@ class PingSocket(object):
 
     def _start_timeout_checker(self) -> None:
         """Install timeout checker."""
+        # A weak reference, so a pending timeout does not keep the
+        # socket (and its file descriptor) alive.
         self._timeout_handler = get_running_loop().call_later(
-            self.__timeout, self._check_timeouts
+            self.__timeout, _timeout_cb, self.__ref
         )

@@ -6,6 +6,8 @@
 
 # Python modules
 import asyncio
+import gc
+import os
 
 # Third-party modules
 import pytest
@@ -29,6 +31,45 @@ def test_afi(afi: int, expected: bool) -> None:
         PingSocket(afi=afi)
 
     asyncio.run(inner_ok() if expected else inner_fail())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_close() -> None:
+    async def inner() -> None:
+        s = PingSocket(afi=4)
+        s.close()
+        with pytest.raises(RuntimeError):
+            s.clean_ip("127.0.0.1")
+        # Double close is a no-op
+        s.close()
+
+    asyncio.run(inner())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_context_manager() -> None:
+    async def inner() -> None:
+        async with PingSocket(afi=4) as s:
+            assert s.clean_ip("127.0.0.1") == "127.0.0.1"
+        with pytest.raises(RuntimeError):
+            s.clean_ip("127.0.0.1")
+
+    asyncio.run(inner())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_drop_releases_socket() -> None:
+    """The file descriptor is closed when the last reference drops."""
+
+    async def inner() -> None:
+        s = PingSocket(afi=4)
+        fd = s._PingSocket__sock_fd
+        del s
+        gc.collect()
+        with pytest.raises(OSError):
+            os.fstat(fd)
+
+    asyncio.run(inner())
 
 
 @pytest.mark.skipif(caps.is_denied, reason="Permission denied")

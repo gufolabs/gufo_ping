@@ -56,6 +56,12 @@ class Ping(object):
         or additional permissions. Refer to the operation system's
         documentation for details.
 
+    Note:
+        The client keeps one socket open per address family.
+        Use the client as an async context manager, or call
+        `close()`, to release the sockets and their file
+        descriptors.
+
     Example:
         Ping single packet.
 
@@ -245,3 +251,21 @@ class Ping(object):
             n += 1
             if count and n >= count:
                 break
+
+    def close(self) -> None:
+        """
+        Close all ping sockets and release the resources.
+
+        Safe to call multiple times and from a synchronous context.
+        """
+        for sock in self.__sockets.values():
+            sock.close()
+        self.__sockets.clear()
+
+    async def __aenter__(self) -> "Ping":
+        """Enter the async context, returning the client."""
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Exit the async context, closing all sockets."""
+        self.close()

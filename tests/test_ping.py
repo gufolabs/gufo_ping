@@ -6,6 +6,8 @@
 
 # Python modules
 import asyncio
+import gc
+import os
 from typing import Any, Iterable
 
 # Third-party modules
@@ -70,6 +72,43 @@ def test_iter_rtt(address: str, expected: bool) -> None:
     else:
         nr = sum(1 for rtt in res if rtt is None)
         assert nr == N_PROBES
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_close() -> None:
+    async def inner() -> None:
+        ping = Ping(size=64, timeout=1)
+        await ping.ping("127.0.0.1")
+        ping.close()
+        # Double close is a no-op
+        ping.close()
+
+    asyncio.run(inner())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_context_manager() -> None:
+    async def inner() -> None:
+        async with Ping(size=64, timeout=1) as ping:
+            assert await ping.ping("127.0.0.1") is not None
+
+    asyncio.run(inner())
+
+
+@pytest.mark.skipif(caps.is_denied, reason="Permission denied")
+def test_drop_releases_sockets() -> None:
+    """The socket is closed when the last client reference drops."""
+
+    async def inner() -> None:
+        ping = Ping(size=64, timeout=1)
+        await ping.ping("127.0.0.1")
+        fd = ping._Ping__sockets[4]._PingSocket__sock_fd
+        del ping
+        gc.collect()
+        with pytest.raises(OSError):
+            os.fstat(fd)
+
+    asyncio.run(inner())
 
 
 @pytest.mark.skipif(caps.is_denied, reason="Permission denied")
