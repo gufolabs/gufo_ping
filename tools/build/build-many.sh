@@ -1,8 +1,8 @@
 #!/bin/sh
 # ------------------------------------------------------------------------
-# Build wheel in the quay.io/pypa/manylinux2014_x86_64:latest
+# Build wheel in the quay.io/pypa manylinux/musllinux images
 # Usage:
-# ./tools/build/build-many 3.10 3.11 3.11 3.12 3.13 3.14 3.15
+# ./tools/build/build-many 3.10 3.11 3.12 3.13 3.14 3.15
 # expects RUST_VERSION and RUST_ARCH
 # ------------------------------------------------------------------------
 # Copyright (C) 2022-26, Gufo Labs
