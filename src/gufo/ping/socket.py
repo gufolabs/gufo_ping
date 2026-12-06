@@ -173,8 +173,6 @@ class PingSocket:
         if recv_buffer_size is not None:
             self.__sock.set_recv_buffer_size(recv_buffer_size)
         self.__sock_fd = self.__sock.get_fd()
-        #  session id -> future
-        self.__sessions: dict[int, Future[float | None]] = {}
         self._timeout_handler: TimerHandle | None = None
         self.__timeout = timeout
         self._closed = False
@@ -214,17 +212,15 @@ class PingSocket:
         if self._timeout_handler is not None:
             self._timeout_handler.cancel()
             self._timeout_handler = None
-        with suppress(RuntimeError):
-            # Resolve awaiting probes as losses. RuntimeError is
-            # suppressed when the event loop is already closed.
-            for fut in self.__sessions.values():
-                if not fut.done():
-                    fut.set_result(None)
-        self.__sessions.clear()
+        sock = self.__sock
+        self.__sock = None
+        if sock is not None:
+            with suppress(RuntimeError):
+                # Resolve awaiting probes as losses. RuntimeError
+                # is suppressed when the event loop is already closed.
+                sock.close()
         with suppress(OSError, ValueError):
             self.__loop.remove_reader(self.__sock_fd)
-        # Release the Rust socket to close the file descriptor
-        self.__sock = None
 
     async def __aenter__(self) -> "PingSocket":
         """Enter the async context, returning the socket."""
@@ -275,20 +271,15 @@ class PingSocket:
         if ":" in addr:
             # Convert IPv6 address to compact form
             addr = sock.clean_ip(addr)
-        # Build and send the packet
-        try:
-            sid = sock.send(addr, size or self.__size)
-        except OSError:
-            # Some kernels raise OSError (Network Unreachable)
-            # when cannot find the route. Treat them as losses.
-            return None
-        # Install future in the sessions
-        fut: Future[float | None] = get_running_loop().create_future()
-        self.__sessions[sid] = fut
+        # Create the future and send the packet. The wrapped
+        # socket keeps the future and resolves it on the reply
+        # or on timeout, or as a loss on network errors.
+        fut: Future[float | None] = self.__loop.create_future()
+        sock.send(addr, size or self.__size, fut)
         # Trigger timeout handler when necessary
         if not self._timeout_handler:
             self._start_timeout_checker()
-        # Await response or timeout. set by _on_read
+        # Await response or timeout. Set by the wrapped socket.
         return await fut
 
     def _on_read(self) -> None:
@@ -296,23 +287,19 @@ class PingSocket:
         sock = self.__sock
         if sock is None:
             return
-        # Get bulk read info from Rust side
-        seen = sock.recv()
-        if seen is None:
-            return
-        # seen is the dict of sid -> rtt
-        for sid, rtt in seen.items():
-            # Find and pop the future in single call
-            fut = self.__sessions.pop(sid, None)
-            if fut:
-                # Pass rtt to the future, unblock await in `ping`
-                fut.set_result(float(rtt) / NS if rtt else None)
+        # The wrapped socket drains the buffer, resolving
+        # the awaiting futures.
+        sock.recv()
 
     def _check_timeouts(self) -> None:
         """Check for pending timeouts."""
         self._timeout_handler = None
-        self._on_read()
-        if self.__sessions:
+        sock = self.__sock
+        if sock is None:
+            return
+        # Resolve the expired sessions, reschedule the checker,
+        # if the sessions are still awaiting.
+        if sock.recv():
             self._start_timeout_checker()
 
     def _start_timeout_checker(self) -> None:

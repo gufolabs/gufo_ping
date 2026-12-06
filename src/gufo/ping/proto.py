@@ -7,7 +7,11 @@
 """SocketWrapper protocol definition."""
 
 # Python modules
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    # Python modules
+    from asyncio import Future
 
 
 class SocketProto(Protocol):
@@ -92,28 +96,32 @@ class SocketProto(Protocol):
             file descriptor for open socket.
         """
 
-    def send(self, addr: str, size: int) -> int:
+    def send(self, addr: str, size: int, fut: "Future[float | None]") -> None:
         """
         Generate and send icmp request packet.
+
+        The future is registered under the session id
+        and resolved on the reply or on timeout.
 
         Args:
             addr: Destination address.
             size: Outgoing packet's size in bytes, including IP header.
-
-        Returns:
-            session id.
+            fut: Future to resolve with the round-trip-time
+                in seconds, or `None` on loss.
         """
 
-    def recv(self) -> dict[int, int] | None:
+    def recv(self) -> int:
         """
         Receive all awaiting packets.
 
+        Resolves the futures registered by `send`.
+
         Returns:
-            * `None` - when no packets received.
-            * Dict of `session id` -> `rtt`,
-                where `session id` is the value, returned by `send`
-                and `rtt` - is the measured round-trip-time in nanoseconds.
+            Number of still awaiting sessions.
         """
+
+    def close(self) -> None:
+        """Resolve all awaiting futures as losses."""
 
     def clean_ip(self, addr: str) -> str:
         """
