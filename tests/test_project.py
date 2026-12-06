@@ -7,7 +7,6 @@
 
 # Python modules
 import inspect
-import os
 import sys
 from pathlib import Path
 
@@ -15,10 +14,9 @@ from pathlib import Path
 import pytest
 
 
-def _get_root() -> str:
+def _get_root() -> Path:
     mod_path = inspect.getfile(sys.modules[__name__])
-    rel_root = os.path.dirname(mod_path)
-    return os.path.abspath(os.path.join(rel_root, ".."))
+    return Path(mod_path).resolve().parent.parent
 
 
 def _get_project_info() -> tuple[str, str]:
@@ -29,7 +27,7 @@ def _get_project_info() -> tuple[str, str]:
         Tuple of (project path, project module)
     """
 
-    def explore_dir(*args: str) -> str:
+    def explore_dir(*args: str | Path) -> str:
         def is_not_rust(path: Path) -> bool:
             if not path.is_dir():
                 return True
@@ -37,12 +35,12 @@ def _get_project_info() -> tuple[str, str]:
 
         root = Path(*args)
         d = [
-            f
-            for f in os.listdir(os.path.join(*args))
-            if not f.startswith(".")
-            and not f.startswith("_")
-            and not f.endswith(".egg-info")
-            and not f.endswith(".rs")
+            p.name
+            for p in root.iterdir()
+            if not p.name.startswith(".")
+            and not p.name.startswith("_")
+            and not p.name.endswith(".egg-info")
+            and not p.name.endswith(".rs")
         ]
         if len(d) > 1:
             d = [x for x in d if is_not_rust(root / x)]
@@ -52,15 +50,18 @@ def _get_project_info() -> tuple[str, str]:
     def has_init(*args: str) -> bool:
         return Path(*(*args, "__init__.py")).exists()
 
+    def join(*args: str) -> str:
+        return Path(*args).as_posix()
+
     ns = explore_dir(ROOT, "src")
     if ns == "gufo":
         # gufo.* namespace
         pkg = explore_dir(ROOT, "src", ns)
         if has_init("src", ns, pkg):
-            return os.path.join("src", ns, pkg), f"{ns}.{pkg}"
+            return join("src", ns, pkg), f"{ns}.{pkg}"
         pkg2 = explore_dir(ROOT, "src", ns, pkg)
-        return os.path.join("src", ns, pkg, pkg2), f"{ns}.{pkg}.{pkg2}"
-    return os.path.join("src", ns), ns
+        return join("src", ns, pkg, pkg2), f"{ns}.{pkg}.{pkg2}"
+    return join("src", ns), ns
 
 
 ROOT = _get_root()
@@ -112,12 +113,13 @@ def test_required_is_sorted() -> None:
 @pytest.mark.parametrize("name", REQUIRED_FILES)
 def test_required_files(name: str | tuple[str, ...]) -> None:
     if isinstance(name, str):
-        full_path = os.path.join(ROOT, name)
-        assert os.path.exists(full_path), f"File {name} is missed"
+        full_path = ROOT / name
+        assert full_path.exists(), f"File {name} is missed"
     else:
-        full_paths = [os.path.join(ROOT, n) for n in name]
-        present = any(os.path.exists(n) for n in full_paths)
-        assert present, f"Any of files {', '.join(full_paths)} must be exist"
+        full_paths = [ROOT / n for n in name]
+        present = any(p.exists() for p in full_paths)
+        msg = f"Any of files {', '.join(str(p) for p in full_paths)}"
+        assert present, f"{msg} must be exist"
 
 
 def test_version() -> None:

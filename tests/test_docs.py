@@ -6,9 +6,9 @@
 # ----------------------------------------------------------------------
 
 # Python modules
-import os
 import re
 from functools import lru_cache
+from pathlib import Path
 
 # Third-party modules
 import pytest
@@ -23,17 +23,14 @@ rx_datatracker_ietf = re.compile(
 
 @lru_cache(maxsize=1)
 def get_docs() -> list[str]:
-    doc_files: list[str] = []
-    for root, _, files in os.walk("docs"):
-        for f in files:
-            if f.endswith(".md") and not f.startswith("."):
-                doc_files.append(os.path.join(root, f))
-    return doc_files
+    docs = Path("docs")
+    return sorted(
+        str(p) for p in docs.rglob("*.md") if not p.name.startswith(".")
+    )
 
 
 def get_file(path: str) -> str:
-    with open(path) as f:
-        return f.read()
+    return Path(path).read_text()
 
 
 @pytest.mark.parametrize("doc", get_docs())
