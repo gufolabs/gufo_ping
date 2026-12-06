@@ -20,6 +20,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 
 * Incremental ICMP checksum in the Rust core: the per-packet checksum is now updated in O(1) instead of a full buffer pass; encoding a 4096-byte probe is ~55x faster (276 ns → 6 ns).
 * Removed unnecessary `#[inline(always)]` from large and cold Rust functions (`create_socket`, `encode_request`, `to_ip`, `to_sockaddr`, BPF filter helpers); LTO inlines what is profitable on its own.
+* The reply drain loop in the Rust core now runs with the GIL released (`py.detach`), so the asyncio event loop is no longer stalled on bursts of replies.
 
 ### Removed
 

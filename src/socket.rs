@@ -143,26 +143,35 @@ impl SocketWrapper {
 
     /// Receive all pending icmp echo replies.
     /// Returns dict of <session id> -> rtt
+    /// The syscall drain runs with the GIL released, so the
+    /// event loop is not stalled on reply bursts.
     fn recv<'a>(&mut self, py: Python<'a>) -> PyResult<Option<Bound<'a, PyDict>>> {
-        let r = PyDict::new(py);
         let ts = self.timer.get_ts();
         // Rewrite when recvmmsg function will be available.
-        while let Ok((size, addr)) = self.io.recv_from(&mut self.rbuf) {
-            let buf = unsafe { self.rbuf[..size].assume_init_ref() };
-            if let Some(pkt) = self.proto.decode_reply(buf)
-                && pkt.get_signature() == self.signature
-            {
-                // Measure RTT
-                let pkt_ts = pkt.get_ts();
-                let delay = if ts > pkt_ts {
-                    ts - pkt_ts
-                } else {
-                    1 // Minimal delay
-                };
-                let sid = self.get_sid(&addr, pkt.get_request_id(), pkt.get_seq());
-                r.set_item(sid, delay)?;
-                self.sessions.remove(sid, pkt_ts + self.timeout);
+        let replies = py.detach(|| {
+            let mut replies: Vec<(u64, u64)> = Vec::new();
+            while let Ok((size, addr)) = self.io.recv_from(&mut self.rbuf) {
+                let buf = unsafe { self.rbuf[..size].assume_init_ref() };
+                if let Some(pkt) = self.proto.decode_reply(buf)
+                    && pkt.get_signature() == self.signature
+                {
+                    // Measure RTT
+                    let pkt_ts = pkt.get_ts();
+                    let delay = if ts > pkt_ts {
+                        ts - pkt_ts
+                    } else {
+                        1 // Minimal delay
+                    };
+                    let sid = self.get_sid(&addr, pkt.get_request_id(), pkt.get_seq());
+                    self.sessions.remove(sid, pkt_ts + self.timeout);
+                    replies.push((sid, delay));
+                }
             }
+            replies
+        });
+        let r = PyDict::new(py);
+        for (sid, delay) in replies {
+            r.set_item(sid, delay)?;
         }
         // Check for expired sessions
         for sid in self.sessions.drain_expired(ts) {
