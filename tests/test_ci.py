@@ -24,11 +24,11 @@ def _get_root() -> str:
 
 
 VERSIONS = [
-    "actions/cache@v4",
-    "actions/checkout@v4",
-    "actions/setup-python@v5",
-    "actions/download-artifact@v4",
-    "actions/upload-artifact@v4",
+    "actions/cache@v6",
+    "actions/checkout@v7",
+    "actions/setup-python@v7",
+    "actions/download-artifact@v8",
+    "actions/upload-artifact@v7",
     "pypa/gh-action-pypi-publish@release/v1",
 ]
 
