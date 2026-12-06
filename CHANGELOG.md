@@ -18,6 +18,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 
 ### Removed
 
+* Python 3.10 support.
 * GLibc 2.17 builds.
 * Python 3.9 macOS wheels.
 
