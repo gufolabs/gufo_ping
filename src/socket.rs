@@ -5,19 +5,18 @@
 // ---------------------------------------------------------------------
 
 use crate::{CsumCache, Probe, Proto, SelectionPolicy, SessionManager, Timer, slice};
-use pyo3::{exceptions::PyOSError, prelude::*, types::PyDict};
+use pyo3::{Py, exceptions::PyOSError, prelude::*};
 use socket2::{SockAddr, Socket};
 use std::{
+    collections::HashMap,
     mem::MaybeUninit,
     net::SocketAddr,
-    ops::Not,
     os::unix::io::AsRawFd,
     sync::atomic::{AtomicU16, Ordering},
 };
 use twox_hash::XxHash64;
 
 const MAX_SIZE: usize = 4096;
-const REQUEST_TIMEOUT: u64 = 0;
 
 /// Python class wrapping socket implementation
 #[pyclass]
@@ -29,6 +28,8 @@ pub(crate) struct SocketWrapper {
     seq: AtomicU16,
     timeout: u64,
     sessions: SessionManager,
+    // Session id -> future, resolved on reply or timeout
+    futures: HashMap<u64, Py<PyAny>>,
     // Send buffer, holds the packet template
     // for the incremental checksum
     buf: [MaybeUninit<u8>; MAX_SIZE],
@@ -54,6 +55,7 @@ impl SocketWrapper {
             signature,
             seq: AtomicU16::new(Self::scramble_to_u16(signature)),
             sessions: SessionManager::new(),
+            futures: HashMap::new(),
             timeout: timeout_ns,
             buf: slice::get_buffer_mut(),
             rbuf: slice::get_buffer_mut(),
@@ -121,8 +123,16 @@ impl SocketWrapper {
     fn clean_ip(&self, addr: &str) -> PyResult<String> {
         Ok(self.proto.to_ip(addr)?)
     }
-    /// Send single ICMP echo request
-    fn send(&mut self, addr: &str, size: usize) -> PyResult<u64> {
+    /// Send single ICMP echo request.
+    /// The given future is registered under the session id
+    /// and resolved on the reply or on timeout.
+    fn send(
+        &mut self,
+        py: Python<'_>,
+        addr: &str,
+        size: usize,
+        fut: Bound<'_, PyAny>,
+    ) -> PyResult<()> {
         // Parse IP address
         let to_addr = self.proto.to_sockaddr(addr)?;
         // Get timestamp
@@ -133,19 +143,23 @@ impl SocketWrapper {
         let buf = self
             .proto
             .encode_request(probe, &mut self.buf, size, &mut self.csum);
-        self.io
-            .send_to(buf, &to_addr)
-            .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        if self.io.send_to(buf, &to_addr).is_err() {
+            // Network errors are treated as losses
+            Self::resolve(py, &fut, None)?;
+            return Ok(());
+        }
         let sid = self.get_sid(&to_addr, request_id, seq);
         self.sessions.register(sid, ts + self.timeout);
-        Ok(sid)
+        self.futures.insert(sid, fut.unbind());
+        Ok(())
     }
 
     /// Receive all pending icmp echo replies.
-    /// Returns dict of <session id> -> rtt
+    /// Replies are resolved into the futures passed to `send`,
+    /// unblocking awaiting tasks.
     /// The syscall drain runs with the GIL released, so the
     /// event loop is not stalled on reply bursts.
-    fn recv<'a>(&mut self, py: Python<'a>) -> PyResult<Option<Bound<'a, PyDict>>> {
+    fn recv(&mut self, py: Python<'_>) -> PyResult<u64> {
         let ts = self.timer.get_ts();
         // Rewrite when recvmmsg function will be available.
         let replies = py.detach(|| {
@@ -169,19 +183,47 @@ impl SocketWrapper {
             }
             replies
         });
-        let r = PyDict::new(py);
+        // Resolve the futures, unblocking awaiting `ping` tasks
         for (sid, delay) in replies {
-            r.set_item(sid, delay)?;
+            if let Some(fut) = self.futures.remove(&sid) {
+                Self::resolve(py, fut.bind(py), Some(delay as f64 / 1e9))?;
+            }
         }
-        // Check for expired sessions
+        // Resolve the expired sessions as losses
         for sid in self.sessions.drain_expired(ts) {
-            r.set_item(sid, REQUEST_TIMEOUT)?;
+            if let Some(fut) = self.futures.remove(&sid) {
+                Self::resolve(py, fut.bind(py), None)?;
+            }
         }
-        Ok(r.is_empty().not().then_some(r))
+        // Return the number of awaiting sessions
+        Ok(self.sessions.len() as u64)
+    }
+
+    fn close(&mut self, py: Python<'_>) -> PyResult<()> {
+        // Resolve the pending futures as losses
+        for (_, fut) in self.futures.drain() {
+            Self::resolve(py, fut.bind(py), None)?;
+        }
+        Ok(())
     }
 }
 
 impl SocketWrapper {
+    /// Resolve a pending future, if not already done.
+    /// `rtt` is the round-trip-time in seconds, `None` is a loss.
+    fn resolve(py: Python<'_>, fut: &Bound<'_, PyAny>, rtt: Option<f64>) -> PyResult<()> {
+        let done: bool = fut.call_method0("done")?.extract()?;
+        if done {
+            return Ok(());
+        }
+        let value: Py<PyAny> = match rtt {
+            Some(v) => v.into_pyobject(py).unwrap().into(),
+            None => py.None(),
+        };
+        fut.call_method1("set_result", (value,))?;
+        Ok(())
+    }
+
     /// Generate session id
     fn get_sid(&self, addr: &SockAddr, request_id: u16, seq: u16) -> u64 {
         match addr.as_socket() {

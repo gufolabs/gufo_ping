@@ -62,6 +62,10 @@ impl SessionManager {
         self.0.insert(Session::new(sid, deadline));
     }
 
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
     pub fn remove(&mut self, sid: u64, deadline: u64) {
         self.0.remove(&Session::new(sid, deadline));
     }
