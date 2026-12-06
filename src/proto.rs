@@ -166,7 +166,6 @@ static IS_AVAILABLE: [OnceLock<bool>; N_PROTOCOLS] = [
 impl Proto {
     // Create proper socket
     // Returns Socket, signature
-    #[inline(always)]
     pub(crate) fn create_socket(&self) -> io::Result<(Socket, u64)> {
         let io = Socket::new(self.domain, self.ty, Some(self.protocol))?;
         let signature = rand::rng().random();
@@ -181,7 +180,6 @@ impl Proto {
     }
 
     // Serialize ICMP request to buffer
-    #[inline(always)]
     pub(crate) fn encode_request<'a>(
         &self,
         probe: Probe,
@@ -247,7 +245,6 @@ impl Proto {
             ts: BigEndian::read_u64(&buf[TIMESTAMP_OFFSET..]),
         })
     }
-    #[inline(always)]
     pub(crate) fn to_ip(&self, addr: &str) -> PingResult<String> {
         match self.domain {
             Domain::IPV4 => Ok(SocketAddrV4::new(addr.parse()?, 0).ip().to_string()),
@@ -255,7 +252,6 @@ impl Proto {
             _ => Err(PingError::InvalidAddr),
         }
     }
-    #[inline(always)]
     pub(crate) fn to_sockaddr(&self, addr: &str) -> PingResult<SockAddr> {
         match self.domain {
             Domain::IPV4 => Ok(SocketAddrV4::new(addr.parse()?, 0).into()),

@@ -18,27 +18,22 @@ enum Op {
     Ldb = 0x30,
 }
 
-#[inline(always)]
 fn ld(k: u32) -> SockFilter {
     SockFilter::new(Op::Ld as u16, 0, 0, k)
 }
 
-#[inline(always)]
 fn ldb(k: u32) -> SockFilter {
     SockFilter::new(Op::Ldb as u16, 0, 0, k)
 }
 
-#[inline(always)]
 fn jne(offset: u8, k: u32) -> SockFilter {
     SockFilter::new(Op::Jne as u16, 0, offset, k)
 }
 
-#[inline(always)]
 fn ret(k: u32) -> SockFilter {
     SockFilter::new(Op::Ret as u16, 0, 0, k)
 }
 
-#[inline(always)]
 pub(super) fn attach_raw4(sock: &Socket, signature: u64) -> io::Result<()> {
     sock.attach_filter(&[
         ldb(0x14),
@@ -52,7 +47,6 @@ pub(super) fn attach_raw4(sock: &Socket, signature: u64) -> io::Result<()> {
     ])
 }
 
-#[inline(always)]
 pub(super) fn attach_raw6(sock: &Socket, signature: u64) -> io::Result<()> {
     sock.attach_filter(&[
         ldb(0),
