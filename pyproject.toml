@@ -25,7 +25,7 @@ target-version = "py39"
 fix = true
 
 [tool.ruff.lint]
-ignore = ["D203", "D212", "D107", "PLR0913", "S311", "PLR0912"]
+ignore = ["D203", "D212", "D107", "PLR0913", "PLR0917", "S311", "PLR0912"]
 # Enable
 select = [
   "E", # Pycodestyle Error
