@@ -268,12 +268,13 @@ class PingSocket:
         if sock is None:
             msg = "socket is closed"
             raise RuntimeError(msg)
-        if ":" in addr:
-            # Convert IPv6 address to compact form
-            addr = sock.clean_ip(addr)
         # Create the future and send the packet. The wrapped
         # socket keeps the future and resolves it on the reply
-        # or on timeout, or as a loss on network errors.
+        # or on timeout, or as a loss on network errors. The
+        # address is not normalized here on purpose: the
+        # wrapped socket parses it and derives the session id
+        # from the parsed bits, so any textual form of the
+        # same address works as is.
         fut: Future[float | None] = self.__loop.create_future()
         sock.send(addr, size or self.__size, fut)
         # Trigger timeout handler when necessary
