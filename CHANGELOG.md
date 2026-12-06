@@ -12,13 +12,24 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 
 ## [Unreleased]
 
+### Added
+
+* Python 3.15 support.
+
+### Removed
+
+* GLibc 2.17 builds.
+* Python 3.9 macOS wheels.
+
 ### Infrastructure
 
 * `run-dev` script to run commands inside the devcontainer.
 * Rust 1.100.1
 * PyO3 0.30.0
+* cibuildwheel 4.3.5
 * setuptools-rust 1.12
 * setuptools 80.10
+* Bump GitHub actions to actual versions
 
 ## 0.7.0 - 2026-01-13
 
