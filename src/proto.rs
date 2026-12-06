@@ -207,7 +207,7 @@ impl Proto {
     ) -> &'a [u8] {
         let size = size - self.ip_header_size; // Adjust to packet header
         let buf = unsafe { buf[..size].assume_init_mut() };
-        if !self.require_checksum || csum.size != size {
+        if csum.size != size {
             // Write:
             // * type
             // * Zeroes in code and checksum place
@@ -227,16 +227,23 @@ impl Proto {
             if size > PADDING_OFFSET {
                 buf[PADDING_OFFSET..].fill(PADDING);
             }
-            // Recompute checksum state from scratch
+            // Recompute the checksum state from scratch, or
+            // track the template size only, when the checksum
+            // is computed in kernel
             if self.require_checksum {
                 csum.rebuild(buf, probe.seq, probe.ts);
+            } else {
+                csum.set_size(size);
             }
         } else {
             // Fast path: patch only the changed fields
-            // and update checksum state incrementally
+            // and update the checksum state incrementally,
+            // when the checksum is computed in userspace
             BigEndian::write_u16(&mut buf[SEQUENCE_OFFSET..], probe.seq);
             BigEndian::write_u64(&mut buf[TIMESTAMP_OFFSET..], probe.ts);
-            csum.update(probe.seq, probe.ts);
+            if self.require_checksum {
+                csum.update(probe.seq, probe.ts);
+            }
         }
         // Write checksum
         // RFC-1071
@@ -287,8 +294,8 @@ impl Proto {
 // changed words and update the sum in O(1).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct CsumCache {
-    // Packet size the state was built for.
-    // Zero means the state is not initialized.
+    // Packet size the state was built for, tracks the
+    // template size as well. Zero means uninitialized.
     size: usize,
     // Folded one's-complement sum of the packet
     // (checksum field excluded, i.e. counted as zero)
@@ -335,6 +342,11 @@ impl CsumCache {
         self.acc = acc;
         self.seq = seq;
         self.ts = ts;
+    }
+    // Track the template size without the checksum state,
+    // for the protocols which compute it in kernel
+    fn set_size(&mut self, size: usize) {
+        self.size = size;
     }
 }
 
@@ -741,6 +753,37 @@ mod tests {
         )
     }
 
+    #[test]
+    fn test_v4_dgram_encode_incremental() {
+        let proto = &PROTOCOLS[ProtocolItem::IPv4Dgram as usize];
+        let mut csum = CsumCache::default();
+        let mut buf = get_buffer_mut();
+        let probes: [(u16, u64, usize); 4] = [
+            (TEST_SEQ, TEST_TIMESTAMP, 64),
+            (2, 0x0506, 64),
+            (3, 0x1122334455667788, 64),
+            // Size change forces a full rewrite
+            (4, 0x0506, 44),
+        ];
+        for (seq, ts, size) in probes {
+            // Fast path reuses the buffer and the state
+            let buf = proto.encode_request(
+                Probe::new(seq, TEST_SIGNATURE, ts),
+                &mut buf,
+                size,
+                &mut csum,
+            );
+            // Reference: full encode with fresh state
+            let mut ref_raw = get_buffer_mut();
+            let ref_buf = proto.encode_request(
+                Probe::new(seq, TEST_SIGNATURE, ts),
+                &mut ref_raw,
+                size,
+                &mut CsumCache::default(),
+            );
+            assert_eq!(buf, ref_buf);
+        }
+    }
     #[test]
     fn test_v4_dgram_decode1() {
         let proto = &PROTOCOLS[ProtocolItem::IPv4Dgram as usize];
