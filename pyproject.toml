@@ -19,8 +19,8 @@ directory = "dist/coverage"
 # Exclude a variety of commonly ignored directories.
 exclude = [".git", "build", "dist"]
 line-length = 79
-# Assume Python 3.9
-target-version = "py39"
+# Assume Python 3.11
+target-version = "py311"
 # Always autofix, but never try to fix `F401` (unused imports).
 fix = true
 
@@ -53,6 +53,7 @@ select = [
   "PLW", # pylint
   "PIE", # flake8-pie
   "RUF", # ruff specific
+  "UP", # pyupgrade
 ]
 unfixable = ["F401"]
 

@@ -95,7 +95,7 @@ class SelectionPolicy(IntEnum):
     DGRAM = PS_DGRAM
 
 
-class PingSocket(object):
+class PingSocket:
     """
     Python API to Gufo Ping internals.
 

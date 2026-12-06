@@ -8,7 +8,8 @@
 import asyncio
 import gc
 import os
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 # Third-party modules
 import pytest

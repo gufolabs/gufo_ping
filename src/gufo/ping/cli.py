@@ -40,7 +40,7 @@ class ExitCode(IntEnum):
     ERR = 1
 
 
-class Cli(object):
+class Cli:
     """`gufo-ping` utility class."""
 
     @classmethod
