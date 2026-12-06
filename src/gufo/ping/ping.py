@@ -8,14 +8,14 @@
 
 # Python modules
 import asyncio
+from collections.abc import AsyncIterable, Iterable
 from time import perf_counter
-from typing import AsyncIterable, Iterable
 
 # Gufo Labs modules
 from .socket import IPv4, IPv6, PingSocket, SelectionPolicy
 
 
-class Ping(object):
+class Ping:
     """
     High-performance asyncronous ICMPv4/ICMPv6 ping client.
 
