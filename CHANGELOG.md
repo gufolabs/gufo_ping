@@ -31,6 +31,8 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 * setuptools-rust 1.12
 * setuptools 80.10
 * Bump GitHub actions to actual versions
+* ruff 0.17.6
+* mypy 2.4.1
 
 ## 0.7.0 - 2026-01-13
 
