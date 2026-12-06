@@ -90,7 +90,7 @@ class Ping(object):
         self,
         policy: SelectionPolicy = SelectionPolicy.RAW,
         size: int = 64,
-        src_addr: None | str | Iterable[str] = None,
+        src_addr: str | Iterable[str] | None = None,
         ttl: int | None = None,
         tos: int | None = None,
         timeout: float = 1.0,
@@ -126,7 +126,7 @@ class Ping(object):
         return IPv4
 
     @staticmethod
-    def _get_src_addr(addr: None | str | Iterable[str]) -> dict[int, str]:
+    def _get_src_addr(addr: str | Iterable[str] | None) -> dict[int, str]:
         """
         Parse source addresses.
 

@@ -60,7 +60,7 @@ jobs:
         run: ruff format --check examples/ src/ tests/
 
       - name: Check Ruff
-        run: ruff check -q examples/ src/ tests/
+        run: ruff check -q --no-fix examples/ src/ tests/
 
       - name: Check Mypy
         run: mypy src/

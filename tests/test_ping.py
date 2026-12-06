@@ -167,7 +167,7 @@ def test_valid_ping_settings(
     ids=as_str,
 )
 def test_src_addr(
-    src_addr: None | str | Iterable[str], expected: dict[int, str]
+    src_addr: str | Iterable[str] | None, expected: dict[int, str]
 ) -> None:
     assert Ping._get_src_addr(src_addr) == expected
 
