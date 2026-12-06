@@ -12,7 +12,8 @@ pub(crate) mod session;
 pub(crate) use session::SessionManager;
 pub(crate) mod proto;
 pub(crate) use proto::{
-    PS_DGRAM, PS_DGRAM_RAW, PS_IPV4, PS_IPV6, PS_RAW, PS_RAW_DGRAM, Probe, Proto, SelectionPolicy,
+    CsumCache, PS_DGRAM, PS_DGRAM_RAW, PS_IPV4, PS_IPV6, PS_RAW, PS_RAW_DGRAM, Probe, Proto,
+    SelectionPolicy,
 };
 pub(crate) mod slice;
 pub(crate) mod socket;

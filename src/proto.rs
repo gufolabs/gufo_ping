@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------
 use crate::{PingError, PingResult, filter::Filter};
 use byteorder::{BigEndian, ByteOrder};
-use internet_checksum::checksum;
 use rand::Rng;
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
@@ -188,34 +187,47 @@ impl Proto {
         probe: Probe,
         buf: &'a mut [MaybeUninit<u8>],
         size: usize,
+        csum: &mut CsumCache,
     ) -> &'a [u8] {
         let size = size - self.ip_header_size; // Adjust to packet header
         let buf = unsafe { buf[..size].assume_init_mut() };
-        // Write:
-        // * type
-        // * Zeroes in code and checksum place
-        // * Request id
-        // * Sequence
-        BigEndian::write_u64(
-            buf,
-            ((self.icmp_request_type as u64) << 56)
-                | ((probe.get_request_id() as u64) << 16)
-                | (probe.seq as u64),
-        );
-        // Signature, 8 octets
-        BigEndian::write_u64(&mut buf[SIGNATURE_OFFSET..], probe.signature);
-        // Timestamp, 8 octets
-        BigEndian::write_u64(&mut buf[TIMESTAMP_OFFSET..], probe.ts);
-        // Generate padding, Fill rest by "A"
-        if size > PADDING_OFFSET {
-            buf[PADDING_OFFSET..].fill(PADDING);
+        if !self.require_checksum || csum.size != size {
+            // Write:
+            // * type
+            // * Zeroes in code and checksum place
+            // * Request id
+            // * Sequence
+            BigEndian::write_u64(
+                buf,
+                ((self.icmp_request_type as u64) << 56)
+                    | ((probe.get_request_id() as u64) << 16)
+                    | (probe.seq as u64),
+            );
+            // Signature, 8 octets
+            BigEndian::write_u64(&mut buf[SIGNATURE_OFFSET..], probe.signature);
+            // Timestamp, 8 octets
+            BigEndian::write_u64(&mut buf[TIMESTAMP_OFFSET..], probe.ts);
+            // Generate padding, Fill rest by "A"
+            if size > PADDING_OFFSET {
+                buf[PADDING_OFFSET..].fill(PADDING);
+            }
+            // Recompute checksum state from scratch
+            if self.require_checksum {
+                csum.rebuild(buf, probe.seq, probe.ts);
+            }
+        } else {
+            // Fast path: patch only the changed fields
+            // and update checksum state incrementally
+            BigEndian::write_u16(&mut buf[SEQUENCE_OFFSET..], probe.seq);
+            BigEndian::write_u64(&mut buf[TIMESTAMP_OFFSET..], probe.ts);
+            csum.update(probe.seq, probe.ts);
         }
-        // Calculate checksum
+        // Write checksum
         // RFC-1071
         if self.require_checksum {
-            let cs = checksum(buf);
-            buf[CHECKSUM_OFFSET] = cs[0];
-            buf[CHECKSUM_OFFSET + 1] = cs[1];
+            let cs = (!csum.acc) as u16;
+            buf[CHECKSUM_OFFSET] = (cs >> 8) as u8;
+            buf[CHECKSUM_OFFSET + 1] = cs as u8;
         }
         buf
     }
@@ -250,6 +262,65 @@ impl Proto {
             Domain::IPV6 => Ok(SocketAddrV6::new(addr.parse()?, 0, 0, 0).into()),
             _ => Err(PingError::InvalidAddr),
         }
+    }
+}
+
+// Incremental ICMP checksum state, kept per socket.
+// Holds the folded one's-complement sum of the current
+// packet (with the checksum field zeroed) and the
+// sequence/timestamp words it was computed from, so
+// consecutive encodes of the same size only patch the
+// changed words and update the sum in O(1).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CsumCache {
+    // Packet size the state was built for.
+    // Zero means the state is not initialized.
+    size: usize,
+    // Folded one's-complement sum of the packet
+    // (checksum field excluded, i.e. counted as zero)
+    acc: u32,
+    // Sequence number the sum was computed from
+    seq: u16,
+    // Timestamp the sum was computed from
+    ts: u64,
+}
+
+// Fold a 32-bit sum into a 16-bit one's-complement sum
+#[inline]
+fn fold(s: u32) -> u32 {
+    let s = (s >> 16) + (s & 0xFFFF);
+    (s >> 16) + (s & 0xFFFF)
+}
+
+impl CsumCache {
+    // Recompute the state from the whole packet
+    // The checksum field must be zero in the buffer
+    fn rebuild(&mut self, buf: &[u8], seq: u16, ts: u64) {
+        let mut acc: u32 = 0;
+        let (words, tail) = buf.as_chunks::<2>();
+        for word in words {
+            acc += u16::from_be_bytes(*word) as u32;
+        }
+        // Odd trailing octet is counted with zero pad
+        acc += tail.first().copied().unwrap_or(0) as u32;
+        self.acc = fold(acc);
+        self.size = buf.len();
+        self.seq = seq;
+        self.ts = ts;
+    }
+    // Update the state for changed sequence and timestamp
+    fn update(&mut self, seq: u16, ts: u64) {
+        let mut acc = self.acc;
+        acc = fold(acc + (!self.seq as u32) + (seq as u32));
+        // Timestamp is four 16-bit words
+        for shift in (0..64).step_by(16) {
+            let old = ((self.ts >> shift) & 0xFFFF) as u16;
+            let new = ((ts >> shift) & 0xFFFF) as u16;
+            acc = fold(acc + (!old as u32) + (new as u32));
+        }
+        self.acc = acc;
+        self.seq = seq;
+        self.ts = ts;
     }
 }
 
@@ -454,6 +525,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -475,6 +547,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -487,6 +560,33 @@ mod tests {
                 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, // Padding, 20x"A"
             ]
         )
+    }
+
+    #[test]
+    fn test_v4_raw_encode_incremental() {
+        let proto = &PROTOCOLS[ProtocolItem::IPv4Raw as usize];
+        let mut csum = CsumCache::default();
+        let mut buf = get_buffer_mut();
+        let probes: [(u16, u64, u64, usize); 4] = [
+            (TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP, 64),
+            (2, TEST_SIGNATURE, 0x0506, 64),
+            (3, TEST_SIGNATURE, 0x1122334455667788, 64),
+            // Size change forces a full rebuild
+            (4, TEST_SIGNATURE, 0x0506, 44),
+        ];
+        for (seq, sig, ts, size) in probes {
+            // Fast path reuses the buffer and the state
+            let buf = proto.encode_request(Probe::new(seq, sig, ts), &mut buf, size, &mut csum);
+            // Reference: full encode with fresh state
+            let mut ref_raw = get_buffer_mut();
+            let ref_buf = proto.encode_request(
+                Probe::new(seq, sig, ts),
+                &mut ref_raw,
+                size,
+                &mut CsumCache::default(),
+            );
+            assert_eq!(buf, ref_buf);
+        }
     }
 
     #[test]
@@ -563,6 +663,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -584,6 +685,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -665,6 +767,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -686,6 +789,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -767,6 +871,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,
@@ -788,6 +893,7 @@ mod tests {
             Probe::new(TEST_SEQ, TEST_SIGNATURE, TEST_TIMESTAMP),
             &mut buf,
             SIZE,
+            &mut CsumCache::default(),
         );
         assert_eq!(
             buf,

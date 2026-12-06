@@ -4,7 +4,7 @@
 // Copyright (C) 2022-26, Gufo Labs
 // ---------------------------------------------------------------------
 
-use crate::{Probe, Proto, SelectionPolicy, SessionManager, Timer, slice};
+use crate::{CsumCache, Probe, Proto, SelectionPolicy, SessionManager, Timer, slice};
 use pyo3::{exceptions::PyOSError, prelude::*, types::PyDict};
 use socket2::{SockAddr, Socket};
 use std::{
@@ -29,7 +29,13 @@ pub(crate) struct SocketWrapper {
     seq: AtomicU16,
     timeout: u64,
     sessions: SessionManager,
+    // Send buffer, holds the packet template
+    // for the incremental checksum
     buf: [MaybeUninit<u8>; MAX_SIZE],
+    // Receive buffer
+    rbuf: [MaybeUninit<u8>; MAX_SIZE],
+    // Incremental checksum state
+    csum: CsumCache,
 }
 
 #[pymethods]
@@ -50,6 +56,8 @@ impl SocketWrapper {
             sessions: SessionManager::new(),
             timeout: timeout_ns,
             buf: slice::get_buffer_mut(),
+            rbuf: slice::get_buffer_mut(),
+            csum: CsumCache::default(),
         })
     }
 
@@ -122,7 +130,9 @@ impl SocketWrapper {
         let seq = self.next_seq();
         let probe = Probe::new(seq, self.signature, ts);
         let request_id = probe.get_request_id();
-        let buf = self.proto.encode_request(probe, &mut self.buf, size);
+        let buf = self
+            .proto
+            .encode_request(probe, &mut self.buf, size, &mut self.csum);
         self.io
             .send_to(buf, &to_addr)
             .map_err(|e| PyOSError::new_err(e.to_string()))?;
@@ -137,8 +147,8 @@ impl SocketWrapper {
         let r = PyDict::new(py);
         let ts = self.timer.get_ts();
         // Rewrite when recvmmsg function will be available.
-        while let Ok((size, addr)) = self.io.recv_from(&mut self.buf) {
-            let buf = unsafe { self.buf[..size].assume_init_ref() };
+        while let Ok((size, addr)) = self.io.recv_from(&mut self.rbuf) {
+            let buf = unsafe { self.rbuf[..size].assume_init_ref() };
             if let Some(pkt) = self.proto.decode_reply(buf)
                 && pkt.get_signature() == self.signature
             {
