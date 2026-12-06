@@ -24,6 +24,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 * Pending probe futures now live in the Rust core: `send` accepts the future, and `recv`/`close` resolve it directly, removing the Python-side session registry and the per-reply dict crossing the Python/Rust boundary.
 * `Ping.iter_rtt` no longer sleeps when the remaining interval is below the event loop timer resolution (~1 ms): sub-millisecond probe intervals (fping-like mode) now run at the probe rate instead of collapsing to ~1 ms.
 * `PingSocket.ping` no longer normalizes IPv6 addresses through `clean_ip` before sending: the Rust core parses the address as given and derives the session id from the parsed bits, so any textual form of the same address works as is.
+* Protocol availability is now re-checked when the socket creation fails with a transient error (`ENOBUFS`, BPF filter problems): only definitive refusals (permission denied, unsupported) are cached.
 
 ### Removed
 
