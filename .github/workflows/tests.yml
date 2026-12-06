@@ -63,7 +63,7 @@ jobs:
         run: ruff check -q --no-fix examples/ src/ tests/
 
       - name: Check Mypy
-        run: mypy src/
+        run: mypy --strict src/
 
   rust-test:
     runs-on: ubuntu-24.04
