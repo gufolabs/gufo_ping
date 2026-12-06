@@ -1,4 +1,4 @@
-FROM python:3.14-slim-trixie AS dev
+FROM python:3.15-slim-trixie AS dev
 COPY . /workspaces/gufo_ping
 WORKDIR /workspaces/gufo_ping
 ENV \

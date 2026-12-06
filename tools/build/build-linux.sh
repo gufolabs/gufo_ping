@@ -9,7 +9,6 @@ set -e
 
 # Define all valid builds
 VALID_IMAGES="
-manylinux2014_x86_64
 manylinux_2_28_x86_64
 manylinux_2_28_aarch64
 musllinux_1_2_x86_64
@@ -43,7 +42,7 @@ build() {
         --user 0\
         --platform ${image_arch}\
         quay.io/pypa/${image}:latest\
-        ./tools/build/build-many.sh 3.10 3.11 3.12 3.13 3.14
+        ./tools/build/build-many.sh 3.10 3.11 3.12 3.13 3.14 3.15
 }
 
 if [ "$#" -eq 0 ]; then
