@@ -15,7 +15,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 ### Infrastructure
 
 * `run-dev` script to run commands inside the devcontainer.
-* Rust 1.93.0
+* Rust 1.100.1
 * setuptools-rust 1.12
 * setuptools 80.10
 
