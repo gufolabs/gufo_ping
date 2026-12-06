@@ -8,7 +8,7 @@ use byteorder::{BigEndian, ByteOrder};
 use rand::Rng;
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
-    io,
+    io::{self, ErrorKind},
     mem::MaybeUninit,
     net::{SocketAddrV4, SocketAddrV6},
     sync::OnceLock,
@@ -174,9 +174,27 @@ impl Proto {
         Ok((io, signature))
     }
 
-    // Check if protocol is available
-    pub(crate) fn is_available(&self) -> bool {
-        self.has_platform_support && self.create_socket().is_ok()
+    // Check if protocol is available.
+    // PermissionDenied and Unsupported refusals are definitive
+    // and may be cached; any other failure (ENOBUFS, BPF filter
+    // problems and alike) is treated as transient and must be
+    // retried on the next protocol selection.
+    fn check_availability(&self) -> Availability {
+        if !self.has_platform_support {
+            return Availability::NotAvailable;
+        }
+        match self.create_socket() {
+            Ok(_) => Availability::Available,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::PermissionDenied | ErrorKind::Unsupported
+                ) =>
+            {
+                Availability::NotAvailable
+            }
+            Err(_) => Availability::Transient,
+        }
     }
 
     // Serialize ICMP request to buffer
@@ -390,6 +408,17 @@ impl TryFrom<u8> for SelectionPolicy {
     }
 }
 
+// The result of a protocol availability check
+enum Availability {
+    // The socket was created, the protocol is usable
+    Available,
+    // The platform definitively refuses the socket;
+    // caching the result is safe
+    NotAvailable,
+    // A transient error; retry on the next selection
+    Transient,
+}
+
 impl SelectionPolicy {
     //
     fn candidates(self) -> &'static [usize] {
@@ -420,7 +449,8 @@ impl SelectionPolicy {
     // Select first appropriate protocol from items.
     // Returns NotImplemented when no candidate is supported
     // by the platform, PermissionDenied when supported but
-    // the socket cannot be created.
+    // the socket cannot be created. Definitive refusals are
+    // cached in IS_AVAILABLE; transient ones are retried.
     fn select_protocol(candidates: &[usize]) -> PingResult<&'static Proto> {
         let mut supported = false;
         for &candidate in candidates {
@@ -429,8 +459,19 @@ impl SelectionPolicy {
                 _ => continue,
             };
             supported = true;
-            if *IS_AVAILABLE[candidate].get_or_init(|| proto.is_available()) {
-                return Ok(proto);
+            match IS_AVAILABLE[candidate].get().copied() {
+                Some(true) => return Ok(proto),
+                Some(false) => {}
+                None => match proto.check_availability() {
+                    Availability::Available => {
+                        let _ = IS_AVAILABLE[candidate].set(true);
+                        return Ok(proto);
+                    }
+                    Availability::NotAvailable => {
+                        let _ = IS_AVAILABLE[candidate].set(false);
+                    }
+                    Availability::Transient => {}
+                },
             }
         }
         if supported {
