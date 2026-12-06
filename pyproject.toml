@@ -41,13 +41,17 @@ select = [
   "EM", # flake8-errmsg
   "EXE", # flake8-executable
   "F", # Pyflakes
+  "FA", # flake8-future-annotations
   "FLY", # flynt
+  "FURB", # refurb
   "G", # flake8-logging-format
   "I", # isort
   "ICN", # flake8-import-conventions
   "ISC", # flake8-implicit-str-concat
   "INT", # flake8-gettext
+  "INP", # flake8-implicit-namespace
   "LOG", # flake8-logging
+  "PERF", # perflint
   "PGH", # pygrep-hooks
   "PIE", # flake8-pie
   "PLC", # pylint
@@ -55,6 +59,7 @@ select = [
   "PLR", # pylint
   "PLW", # pylint
   "PT", # flake8-pytest-style
+  "PTH", # flake8-use-pathlib
   "RET", # flake8-return
   "RSE", # flake8-raise
   "RUF", # ruff specific
@@ -62,6 +67,7 @@ select = [
   "SIM", # flake8-simplify
   "SLOT", # flake8-slots
   "T10", # flake8-debugger
+  "TC", # flake8-type-checking
   "UP", # pyupgrade
   "W", # Pycodestyle Warning
   "YTT", # flake8-2020
@@ -83,6 +89,7 @@ max-complexity = 15
 "examples/*.py" = [
   "D100", # Missing docstring in public module
   "D103", # Missing docstring in public function
+  "INP001", # Implicit namespace package, standalone scripts
   "RUF006", # Store a reference to the return value of `asyncio.create_task`
 ]
 "tests/*.py" = [

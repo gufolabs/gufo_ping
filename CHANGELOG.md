@@ -36,6 +36,7 @@ To see unreleased changes, please see the [CHANGELOG on the main branch guide](h
 * setuptools 80.10
 * Bump GitHub actions to actual versions
 * ruff: enable `ASYNC`, `EXE`, `FLY`, `G`, `INT`, `LOG`, `PGH`, `RSE`, `SLOT`, `T10` lint checks
+* ruff: enable `FA`, `FURB`, `INP`, `PERF`, `PTH`, `TC` lint checks
 * ruff 0.17.6
 * mypy 2.4.1
 * Drop `internet-checksum` dependency (replaced by the incremental checksum implementation)

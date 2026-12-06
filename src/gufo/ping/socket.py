@@ -17,7 +17,7 @@ import weakref
 from asyncio import Future, TimerHandle, get_running_loop
 from contextlib import suppress
 from enum import IntEnum
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 # Gufo Labs modules
 from ._fast import (
@@ -29,7 +29,10 @@ from ._fast import (
     PS_RAW_DGRAM,
     SocketWrapper,
 )
-from .proto import SocketProto
+
+if TYPE_CHECKING:
+    # Gufo Labs modules
+    from .proto import SocketProto
 
 NS = 1_000_000_000.0
 IPv4 = 4
@@ -150,7 +153,7 @@ class PingSocket:
         selection_policy = POLICY_SHIFT[afi] + policy.value
         # Create and initialize wrapped socket
         self.__sock: SocketProto | None = cast(
-            SocketProto,
+            "SocketProto",
             SocketWrapper(selection_policy, int(timeout * NS), coarse),
         )
         if src_addr:

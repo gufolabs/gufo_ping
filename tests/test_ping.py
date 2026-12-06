@@ -58,10 +58,7 @@ def test_ping(address: str, expected: bool) -> None:
 )
 def test_iter_rtt(address: str, expected: bool) -> None:
     async def inner() -> list[float | None]:
-        r: list[float | None] = []
-        async for rtt in ping.iter_rtt(address, count=N_PROBES):
-            r.append(rtt)
-        return r
+        return [rtt async for rtt in ping.iter_rtt(address, count=N_PROBES)]
 
     N_PROBES = 5
     ping = Ping()

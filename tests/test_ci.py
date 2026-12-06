@@ -1,26 +1,25 @@
 # ---------------------------------------------------------------------
 # Gufo Labs: CI test
 # ---------------------------------------------------------------------
-# Copyright (C) 2022-25, Gufo Labs
+# Copyright (C) 2022-26, Gufo Labs
 # See LICENSE.md for details
 # ---------------------------------------------------------------------
 
 # Python modules
 import inspect
-import os
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 # Third-party modules
 import pytest
 import yaml
 
 
-def _get_root() -> str:
+def _get_root() -> Path:
     mod_path = inspect.getfile(sys.modules[__name__])
-    rel_root = os.path.dirname(mod_path)
-    return os.path.abspath(os.path.join(rel_root, ".."))
+    return Path(mod_path).resolve().parent.parent
 
 
 VERSIONS = [
@@ -49,13 +48,12 @@ def action_label(action: Action) -> str:
 
 def _iter_actions() -> Iterable[Action]:
     versions = {a.split("@")[0]: a.split("@")[1] for a in VERSIONS}
-    root = os.path.join(_get_root(), ".github", "workflows")
-    for fn in os.listdir(root):
+    root = _get_root() / ".github" / "workflows"
+    for path in sorted(root.iterdir()):
+        fn = path.name
         if fn.startswith(".") or not fn.endswith(".yml"):
             continue
-        path = os.path.join(root, fn)
-        with open(path) as f:
-            data = yaml.safe_load(f)
+        data = yaml.safe_load(path.read_text())
         for job in data["jobs"]:
             for step in data["jobs"][job]["steps"]:
                 if "uses" in step:

@@ -1,13 +1,14 @@
 # ---------------------------------------------------------------------
 # Gufo Ping: Fast parallel ping example
 # ---------------------------------------------------------------------
-# Copyright (C) 2022-23, Gufo Labs
+# Copyright (C) 2022-26, Gufo Labs
 # ---------------------------------------------------------------------
 
 import asyncio
 import sys
 import time
 from multiprocessing import cpu_count
+from pathlib import Path
 from queue import Queue
 from threading import Thread
 
@@ -28,8 +29,9 @@ def main(path: str) -> None:
             each address on its own line
     """
     # Read file
-    with open(path) as f:
-        data = [x.strip() for x in f.readlines() if x.strip()]
+    data = [
+        x.strip() for x in Path(path).read_text().splitlines() if x.strip()
+    ]
     # Get effective CPUs
     n_data = len(data)
     # Effective number of workers cannot be more than
