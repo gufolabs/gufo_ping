@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------
 # Build wheel in the quay.io/pypa manylinux/musllinux images
 # Usage:
-# ./tools/build/build-many 3.10 3.11 3.12 3.13 3.14 3.15
+# ./tools/build/build-many 3.11 3.12 3.13 3.14 3.15
 # expects RUST_VERSION and RUST_ARCH
 # ------------------------------------------------------------------------
 # Copyright (C) 2022-26, Gufo Labs
@@ -57,7 +57,6 @@ do
     echo "##"
     # Convert version to ABI
     case "$1" in
-        3.10) ABI=cp310-cp310 ;;
         3.11) ABI=cp311-cp311 ;;
         3.12) ABI=cp312-cp312 ;;
         3.13) ABI=cp313-cp313 ;;
