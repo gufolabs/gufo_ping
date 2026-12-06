@@ -104,7 +104,7 @@ class SocketProto(Protocol):
             session id.
         """
 
-    def recv(self) -> dict[int, float] | None:
+    def recv(self) -> dict[int, int] | None:
         """
         Receive all awaiting packets.
 
