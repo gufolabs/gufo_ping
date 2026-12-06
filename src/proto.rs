@@ -422,22 +422,26 @@ impl SelectionPolicy {
     }
 
     // Select first appropriate protocol from items.
+    // Returns NotImplemented when no candidate is supported
+    // by the platform, PermissionDenied when supported but
+    // the socket cannot be created.
     fn select_protocol(candidates: &[usize]) -> PingResult<&'static Proto> {
-        if candidates.is_empty()
-            || candidates.iter().all(|&idx| {
-                PROTOCOLS
-                    .get(idx)
-                    .is_none_or(|proto| !proto.has_platform_support)
-            })
-        {
-            return Err(PingError::NotImplemented);
-        }
-        for &candidate in candidates.iter() {
-            if *IS_AVAILABLE[candidate].get_or_init(|| PROTOCOLS[candidate].is_available()) {
-                return Ok(&PROTOCOLS[candidate]);
+        let mut supported = false;
+        for &candidate in candidates {
+            let proto = match PROTOCOLS.get(candidate) {
+                Some(proto) if proto.has_platform_support => proto,
+                _ => continue,
+            };
+            supported = true;
+            if *IS_AVAILABLE[candidate].get_or_init(|| proto.is_available()) {
+                return Ok(proto);
             }
         }
-        Err(PingError::PermissionDenied)
+        if supported {
+            Err(PingError::PermissionDenied)
+        } else {
+            Err(PingError::NotImplemented)
+        }
     }
 }
 
